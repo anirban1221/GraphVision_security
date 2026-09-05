@@ -12,7 +12,7 @@
 [![PR-AUC 0.4741](https://img.shields.io/badge/Validation%20PR--AUC-0.4741-success.svg)](build_model.ipynb)
 [![ROC-AUC 0.9005](https://img.shields.io/badge/Validation%20ROC--AUC-0.9005-brightgreen.svg)](build_model.ipynb)
 
-*An enterprise-grade fraud intelligence platform developed for payment aggregators (Razorpay) that exposes distributed card testing, emulator hijacking, and multi-mule fraud rings by unifying **Causal Temporal Velocity**, **Bipartite Entity Resolution**, and a **Multi-Task Graph Neural Network (GNN)**.*
+*An enterprise-grade fraud intelligence platform developed for payment aggregators that exposes distributed card testing, emulator hijacking, and multi-mule fraud rings by unifying **Causal Temporal Velocity**, **Bipartite Entity Resolution**, and a **Multi-Task Graph Neural Network (GNN)**.*
 
 ---
 
@@ -404,7 +404,6 @@ http://localhost:8000
 
 
 ## 👥 Contributors & Acknowledgements
-* **GraphVision Team**: Developed for the Razorpay AI Hackathon.
 * **Dataset**: [IEEE-CIS Fraud Detection Benchmark](https://www.kaggle.com/c/ieee-fraud-detection) (Vesta Corporation & IEEE Computational Intelligence Society).
 * **Core Technologies**: FastAPI, PyTorch Geometric, XGBoost, React 18, Tailwind CSS.
 
