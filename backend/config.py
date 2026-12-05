@@ -8,6 +8,7 @@ STATIC_DIR = BASE_DIR / "backend" / "static"
 
 TEST_TRANSACTION_PATH = DATA_DIR / "test_transaction.csv"
 TEST_IDENTITY_PATH = DATA_DIR / "test_identity.csv"
+SAMPLE_TRANSACTION_PATH = BASE_DIR / "backend" / "sample_transactions.csv"
 SENTINEL_MODEL_PATH = BASE_DIR / "sentinel_xgb.json"
 
 # Server Configuration

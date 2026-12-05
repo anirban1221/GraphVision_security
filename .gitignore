@@ -21,3 +21,6 @@ dist/
 *.pth
 *.bin
 
+#files
+Dockerfile
+

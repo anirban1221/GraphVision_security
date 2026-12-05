@@ -8,6 +8,7 @@ import json
 from backend.config import (
     TEST_TRANSACTION_PATH,
     TEST_IDENTITY_PATH,
+    SAMPLE_TRANSACTION_PATH,
     DEFAULT_STREAM_SPEED,
     DEFAULT_BUFFER_SIZE
 )
@@ -47,32 +48,35 @@ class StreamEngine:
         Pre-populates an initial baseline graph so the UI starts with live network topology.
         """
         print(f"[StreamEngine] Loading initial {nrows:,} rows from test datasets...")
-        if not TEST_TRANSACTION_PATH.exists():
-            raise FileNotFoundError(f"Test transactions not found at {TEST_TRANSACTION_PATH}")
+        if TEST_TRANSACTION_PATH.exists():
+            # 1. Read Test Transactions
+            tx_cols = [
+                "TransactionID", "TransactionDT", "TransactionAmt", "ProductCD",
+                "card1", "card2", "card3", "card4", "card5", "card6",
+                "addr1", "addr2", "P_emaildomain", "R_emaildomain"
+            ]
+            df_tx = pd.read_csv(TEST_TRANSACTION_PATH, nrows=nrows)
+            existing_tx_cols = [c for c in tx_cols if c in df_tx.columns]
+            df_tx = df_tx[existing_tx_cols]
 
-        # 1. Read Test Transactions
-        tx_cols = [
-            "TransactionID", "TransactionDT", "TransactionAmt", "ProductCD",
-            "card1", "card2", "card3", "card4", "card5", "card6",
-            "addr1", "addr2", "P_emaildomain", "R_emaildomain"
-        ]
-        df_tx = pd.read_csv(TEST_TRANSACTION_PATH, nrows=nrows)
-        existing_tx_cols = [c for c in tx_cols if c in df_tx.columns]
-        df_tx = df_tx[existing_tx_cols]
+            # 2. Read Test Identity (if available)
+            if TEST_IDENTITY_PATH.exists():
+                df_id = pd.read_csv(TEST_IDENTITY_PATH, nrows=nrows)
+                rename_map = {c: c.replace("-", "_") for c in df_id.columns if "-" in c}
+                df_id = df_id.rename(columns=rename_map)
 
-        # 2. Read Test Identity (if available)
-        if TEST_IDENTITY_PATH.exists():
-            df_id = pd.read_csv(TEST_IDENTITY_PATH, nrows=nrows)
-            rename_map = {c: c.replace("-", "_") for c in df_id.columns if "-" in c}
-            df_id = df_id.rename(columns=rename_map)
+                id_cols = ["TransactionID", "DeviceInfo", "DeviceType"] + [f"id_{i:02d}" for i in range(1, 39)]
+                existing_id_cols = [c for c in id_cols if c in df_id.columns]
+                df_id = df_id[existing_id_cols]
 
-            id_cols = ["TransactionID", "DeviceInfo", "DeviceType"] + [f"id_{i:02d}" for i in range(1, 39)]
-            existing_id_cols = [c for c in id_cols if c in df_id.columns]
-            df_id = df_id[existing_id_cols]
-
-            df_merged = df_tx.merge(df_id, on="TransactionID", how="left")
+                df_merged = df_tx.merge(df_id, on="TransactionID", how="left")
+            else:
+                df_merged = df_tx
+        elif SAMPLE_TRANSACTION_PATH.exists():
+            print(f"[StreamEngine] Cloud Deploy Mode: Loading bundled sample dataset from {SAMPLE_TRANSACTION_PATH}...")
+            df_merged = pd.read_csv(SAMPLE_TRANSACTION_PATH, nrows=nrows)
         else:
-            df_merged = df_tx
+            raise FileNotFoundError(f"Neither {TEST_TRANSACTION_PATH} nor {SAMPLE_TRANSACTION_PATH} was found.")
 
         # 3. Sort Strictly Chronologically by TransactionDT
         df_merged = df_merged.sort_values("TransactionDT").reset_index(drop=True)
