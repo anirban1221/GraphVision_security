@@ -2,6 +2,7 @@
 ieee-fraud-detection/
 *.zip
 *.csv
+!backend/sample_transactions.csv
 
 # Python
 __pycache__/
@@ -24,3 +25,6 @@ dist/
 #files
 Dockerfile
 
+# Local SQLite database
+*.db
+*.sqlite3

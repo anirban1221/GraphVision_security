@@ -320,6 +320,9 @@
             if (msg.active_rings && msg.active_rings.length > 0) {
               setActiveRings(msg.active_rings);
             }
+            if (msg.blocked_actors) {
+              setBlockedActors(new Set(msg.blocked_actors));
+            }
             if (msg.stats) {
               setKpi(prev => ({
                 ...prev,
@@ -697,15 +700,25 @@
         wsRef.current?.send(JSON.stringify({ command: "reset" }));
       };
 
-      // Merchant Block Action (Diagnostic Simulation)
-      const handleBlockActor = (actorId) => {
-        const next = new Set(blockedActors);
-        if (next.has(actorId)) next.delete(actorId);
-        else next.add(actorId);
-        setBlockedActors(next);
+      // Merchant Block Action (Persisted in Database)
+      const handleBlockActor = async (actorId) => {
+        try {
+          const res = await fetch(`/api/actors/${encodeURIComponent(actorId)}/toggle-block`, {
+            method: 'POST'
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          const next = new Set(blockedActors);
+          if (data.is_blocked) next.add(actorId);
+          else next.delete(actorId);
+          setBlockedActors(next);
 
-        setActionToast(`Action Logged: ${actorId} marked as ${next.has(actorId) ? 'BLOCKED' : 'UNBLOCKED'} (Diagnostic Simulation)`);
-        setTimeout(() => setActionToast(null), 3500);
+          setActionToast(`Saved to DB: ${actorId} marked as ${data.is_blocked ? 'BLOCKED' : 'UNBLOCKED'}`);
+          setTimeout(() => setActionToast(null), 3500);
+        } catch (err) {
+          setActionToast(`Failed to update block status for ${actorId}`);
+          setTimeout(() => setActionToast(null), 3000);
+        }
       };
 
       // Subnav Navigation Anchors

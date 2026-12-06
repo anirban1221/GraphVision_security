@@ -6,9 +6,17 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
 
 from backend.config import HOST, PORT
 from backend.stream_engine import StreamEngine
+from backend.database import (
+    init_db,
+    get_blocked_actor_ids,
+    toggle_actor_block,
+    save_fraud_alert,
+    get_recent_alerts,
+)
 
 # Global streaming engine instance
 engine = StreamEngine()
@@ -49,6 +57,9 @@ async def stream_broadcaster():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 0. Initialize Database Tables
+    init_db()
+
     # 1. Startup: Pre-load dataset
     try:
         engine.load_data(nrows=25000)
@@ -89,6 +100,7 @@ async def websocket_endpoint(websocket: WebSocket):
         "active_rings": engine.graph_engine.get_active_rings(),
         "attack_profile": None,
         "timeline": engine.sliding_window.get_timeline(),
+        "blocked_actors": get_blocked_actor_ids(),
         "stats": engine.get_status()
     }
     await websocket.send_text(json.dumps(init_msg))
@@ -147,6 +159,52 @@ def get_attack():
 @app.get("/api/timeline")
 def get_timeline():
     return engine.sliding_window.get_timeline()
+
+
+class IncomingTransaction(BaseModel):
+    TransactionID: int
+    TransactionDT: float
+    TransactionAmt: float
+    ProductCD: str = "W"
+    card1: int = -1
+    DeviceInfo: str = "__UNKNOWN__"
+    P_emaildomain: str = ""
+    addr1: str = "Unknown"
+
+
+@app.get("/api/actors/blocked")
+def list_blocked_actors():
+    return {"blocked_actors": get_blocked_actor_ids()}
+
+
+@app.post("/api/actors/{actor_id}/toggle-block")
+def toggle_block_actor(actor_id: str):
+    is_blocked = toggle_actor_block(actor_id)
+    return {"actor_id": actor_id, "is_blocked": is_blocked}
+
+
+@app.get("/api/alerts")
+def list_alerts(limit: int = 50):
+    return {"alerts": get_recent_alerts(limit=limit)}
+
+
+@app.post("/api/transactions")
+async def ingest_live_transaction(tx: IncomingTransaction):
+    row = tx.model_dump()
+    velocity = engine.sliding_window.process_transaction(row)
+    scoring = engine.inference_engine.score_transaction(
+        row, velocity, getattr(engine.graph_engine, "node_metadata", {})
+    )
+    if scoring["action"] in ("DECLINE", "STEP_UP_AUTH"):
+        save_fraud_alert(
+            tx_id=tx.TransactionID,
+            card1=tx.card1,
+            amount=tx.TransactionAmt,
+            risk_score=scoring["risk_score"],
+            action=scoring["action"],
+            reasons=scoring["reasons"],
+        )
+    return {"transaction_id": tx.TransactionID, **scoring, "velocity": velocity}
 
 # --- Serve Static UI ---
 STATIC_DIR = Path(__file__).resolve().parent / "static"

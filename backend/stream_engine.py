@@ -15,6 +15,11 @@ from backend.config import (
 from backend.sliding_window import SlidingWindowManager
 from backend.graph_engine import DynamicGraphEngine
 from backend.inference_engine import SentinelInferenceEngine
+from backend.database import (
+    SessionLocal,
+    TransactionRecord,
+    save_fraud_alert,
+)
 
 class StreamEngine:
     """
@@ -76,7 +81,31 @@ class StreamEngine:
             print(f"[StreamEngine] Cloud Deploy Mode: Loading bundled sample dataset from {SAMPLE_TRANSACTION_PATH}...")
             df_merged = pd.read_csv(SAMPLE_TRANSACTION_PATH, nrows=nrows)
         else:
-            raise FileNotFoundError(f"Neither {TEST_TRANSACTION_PATH} nor {SAMPLE_TRANSACTION_PATH} was found.")
+            print("[StreamEngine] CSV datasets not found on disk. Checking database transactions table...")
+            with SessionLocal() as db:
+                db_rows = (
+                    db.query(TransactionRecord)
+                    .order_by(TransactionRecord.transaction_dt)
+                    .limit(nrows)
+                    .all()
+                )
+            if not db_rows:
+                raise FileNotFoundError(
+                    f"Neither {TEST_TRANSACTION_PATH}, {SAMPLE_TRANSACTION_PATH}, nor seeded DB rows were found."
+                )
+            df_merged = pd.DataFrame([
+                {
+                    "TransactionID": r.transaction_id,
+                    "TransactionDT": r.transaction_dt,
+                    "TransactionAmt": r.transaction_amt,
+                    "ProductCD": r.product_cd,
+                    "card1": r.card1,
+                    "DeviceInfo": r.device_info,
+                    "P_emaildomain": r.p_emaildomain,
+                    "addr1": r.addr1,
+                }
+                for r in db_rows
+            ])
 
         # 3. Sort Strictly Chronologically by TransactionDT
         df_merged = df_merged.sort_values("TransactionDT").reset_index(drop=True)
@@ -86,6 +115,29 @@ class StreamEngine:
         df_merged["TransactionAmt"] = df_merged["TransactionAmt"].fillna(0.0)
         df_merged["ProductCD"] = df_merged["ProductCD"].fillna("W")
         df_merged["addr1"] = df_merged["addr1"].fillna("Unknown")
+
+        # Seed database transactions table once if empty (first 1,000 rows for fast startup)
+        try:
+            with SessionLocal() as db:
+                if db.query(TransactionRecord).count() == 0:
+                    records = [
+                        TransactionRecord(
+                            transaction_id=int(float(r["TransactionID"])),
+                            transaction_dt=float(r["TransactionDT"]),
+                            transaction_amt=float(r["TransactionAmt"]),
+                            product_cd=str(r["ProductCD"])[:10],
+                            card1=int(float(r["card1"])),
+                            device_info=str(r["DeviceInfo"])[:255],
+                            p_emaildomain=str(r.get("P_emaildomain", "") or "")[:255],
+                            addr1=str(r["addr1"])[:64],
+                        )
+                        for _, r in df_merged.head(1000).iterrows()
+                    ]
+                    db.bulk_save_objects(records)
+                    db.commit()
+                    print(f"[StreamEngine] Seeded {len(records)} rows into database.")
+        except Exception as e:
+            print(f"[StreamEngine] DB seed warning: {e}")
 
         self.df = df_merged
         self.total_rows = len(df_merged)
@@ -173,6 +225,20 @@ class StreamEngine:
             self.total_fraud_blocked += 1
             self.total_dollars_saved += amt
             self.category_fraud[p_cat] = self.category_fraud.get(p_cat, 0) + 1
+
+        # Persist DECLINE / STEP_UP_AUTH alerts in database
+        if scoring["action"] in ("DECLINE", "STEP_UP_AUTH"):
+            try:
+                save_fraud_alert(
+                    tx_id=int(float(row.get("TransactionID"))),
+                    card1=int(float(row.get("card1", -1))),
+                    amount=round(amt, 2),
+                    risk_score=float(risk_score),
+                    action=scoring["action"],
+                    reasons=scoring["reasons"],
+                )
+            except Exception as e:
+                print(f"[StreamEngine] Could not persist alert: {e}")
 
         # Record timeline point
         self.sliding_window.record_timeline_point(
